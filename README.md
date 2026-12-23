@@ -1,6 +1,6 @@
 # Secure AWS Infrastructure with Terraform
 
-[![Terraform security scan](https://github.com/mannytzan/secure-aws-infra-terraform/actions/workflows/security-scan.yml/badge.svg)](https://github.com/mannytzan/secure-aws-infra-terraform/actions/workflows/security-scan.yml)
+[![Terraform security scan](https://github.com/mtb0x0/secure-aws-infra-terraform/actions/workflows/security-scan.yml/badge.svg)](https://github.com/mtb0x0/secure-aws-infra-terraform/actions/workflows/security-scan.yml)
 
 ## Why this exists
 
@@ -16,11 +16,11 @@ own Terraform to adopt the same pattern.
 
 - Initial full scan: **26 checks passed and 9 failed**
 - IAM least-privilege verification: **3 of 3 checks passed**
-- Before remediation: [`CKV2_AWS_6` blocked the pull request](https://github.com/mannytzan/secure-aws-infra-terraform/actions/runs/31291738520)
-- After remediation: [the same Checkov gate passed](https://github.com/mannytzan/secure-aws-infra-terraform/actions/runs/31291786250)
+- Before remediation: [`CKV2_AWS_6` blocked the pull request](https://github.com/mtb0x0/secure-aws-infra-terraform/actions/runs/31291738520)
+- After remediation: [the same Checkov gate passed](https://github.com/mtb0x0/secure-aws-infra-terraform/actions/runs/31291786250)
 
 These results came from the actual pull-request workflow, not copied terminal
-output. [PR #1](https://github.com/mannytzan/secure-aws-infra-terraform/pull/1)
+output. [PR #1](https://github.com/mtb0x0/secure-aws-infra-terraform/pull/1)
 has the full before/after.
 
 ## Architecture
@@ -38,7 +38,7 @@ blocking on them.
 ## Security pipeline demonstration
 
 See [Proof](#proof) and
-[PR #1](https://github.com/mannytzan/secure-aws-infra-terraform/pull/1) for the
+[PR #1](https://github.com/mtb0x0/secure-aws-infra-terraform/pull/1) for the
 failed public-access check and the passing remediation.
 
 ## Use this in your own repo
