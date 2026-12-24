@@ -2,74 +2,104 @@
 
 [![Terraform security scan](https://github.com/mtb0x0/secure-aws-infra-terraform/actions/workflows/security-scan.yml/badge.svg)](https://github.com/mtb0x0/secure-aws-infra-terraform/actions/workflows/security-scan.yml)
 
-## Why this exists
+**Security engineering case study | AWS infrastructure as code | Preventive CI control**
 
-I built this because I was tired of Terraform misconfigurations getting through
-review simply because nothing could stop them before merge. A public S3 bucket
-or an overly broad IAM policy should fail in CI, not turn into cleanup work
-after a deploy.
+## Objective
 
-This is a reference implementation of that gate: fork it and point it at your
-own Terraform to adopt the same pattern.
+Prevent an infrastructure change from reaching the main branch when it fails a defined security requirement, and retain evidence that the control blocks an unsafe change and accepts its remediation.
 
-## Proof
+The reference implementation focuses on accidental public S3 exposure. A small VPC, S3 and IAM configuration provides realistic context for the control without presenting the repository as a complete production AWS baseline. The CI workflow performs static Terraform analysis, not deployment.
 
-- Initial full scan: **26 checks passed and 9 failed**
-- IAM least-privilege verification: **3 of 3 checks passed**
-- Before remediation: [`CKV2_AWS_6` blocked the pull request](https://github.com/mtb0x0/secure-aws-infra-terraform/actions/runs/31291738520)
-- After remediation: [the same Checkov gate passed](https://github.com/mtb0x0/secure-aws-infra-terraform/actions/runs/31291786250)
+## Results and evidence
 
-These results came from the actual pull-request workflow, not copied terminal
-output. [PR #1](https://github.com/mtb0x0/secure-aws-infra-terraform/pull/1)
-has the full before/after.
+On August 9, 2026, I submitted a Terraform change and used the same Checkov gate to demonstrate both an unsafe initial state and its remediation:
 
-## Architecture
+| Evidence | Control outcome |
+| --- | --- |
+| [Before remediation](https://github.com/mtb0x0/secure-aws-infra-terraform/actions/runs/31291738520) | Checkov S3 public-access gate failed |
+| [After remediation](https://github.com/mtb0x0/secure-aws-infra-terraform/actions/runs/31291786250) | The same gate passed |
+| [Pull request #1](https://github.com/mtb0x0/secure-aws-infra-terraform/pull/1) | Review history for the associated change |
+| [December 23 main-branch run](https://github.com/mtb0x0/secure-aws-infra-terraform/actions/runs/51439309178) | Security workflow completed successfully |
 
-The stack stays small on purpose. It creates one VPC with a public subnet and a
-private subnet in separate availability zones. Only the public subnet gets a
-default route through the internet gateway.
+The enforced Checkov policy is `CKV2_AWS_6` (S3 public access block). Other Terraform findings are surfaced in report-only mode. A green workflow is evidence that the selected gate passed, **not** evidence that the full configuration has no security findings.
 
-The S3 bucket has encryption, versioning, and all four public-access blocks.
-An EC2-assumable IAM role can list that bucket and read or write its objects;
-it does not get wildcard S3 access. The pull-request workflow enforces the S3
-public-access check and also publishes the rest of the Checkov findings without
-blocking on them.
+## Architecture and threat model
 
-## Security pipeline demonstration
+```text
+Pull request
+    └── GitHub Actions (read-only repository permissions)
+        ├── Checkov: CKV2_AWS_6 (blocking)
+        └── Checkov: full Terraform scan (report-only)
 
-See [Proof](#proof) and
-[PR #1](https://github.com/mtb0x0/secure-aws-infra-terraform/pull/1) for the
-failed public-access check and the passing remediation.
+Terraform root module
+    ├── VPC: public and private subnets in separate AZs
+    ├── S3: public-access controls, encryption and versioning
+    └── IAM: EC2-assumable role, scoped to the project bucket
+```
 
-## Use this in your own repo
+| Risk addressed | Implemented design | Validation boundary |
+| --- | --- | --- |
+| Accidental public object storage | All four bucket-level public-access block settings | Explicit blocking S3 check in CI |
+| Data protection in storage | Default S3 server-side encryption and versioning | Static infrastructure configuration; runtime behavior not verified here |
+| Overly broad object-store access | Separate bucket and object permissions permitting only list, get and put on the project bucket | IAM policy can be inspected statically; no live access or policy-combination testing |
+| Unintended direct internet routing | Separate public/private subnet routing; only public subnet has an internet-gateway route | No live network, workload, or reachability testing |
+| CI supply-chain changes | Commit-SHA-pinned actions, recorded AWS provider version and checksums, read-only repository token, no persisted checkout credentials | Action pinning does not make transitive tools, container tags or hosted runner images immutable |
 
-If you want the same gate in another Terraform repo, the quickest route is to
-reuse the pieces here and adjust them to fit the account.
+The threat model is scoped to configuration mistakes and review-time regression. It does not model account compromise, malicious privileged administrators, workload compromise, cross-account access, or changes made independently of Terraform.
 
-1. Fork this repository, or copy `modules/` and
-   `.github/workflows/security-scan.yml` into your Terraform project.
-2. Call the modules from your root `main.tf`, or update the workflow's
-   `directory` input to the folder containing your Terraform configuration.
-3. Change `aws_region`, `project_name`, CIDR ranges, and bucket naming for your
-   AWS account. S3 bucket names must remain globally unique.
-4. Run the local checks below before opening a pull request, then make the
-   Checkov job a required status check in your branch protection rules.
+## CI security gate
 
-## Terraform state
+The [workflow](.github/workflows/security-scan.yml) runs on pull requests and pushes to `main`. It:
 
-State is local here on purpose. This repo is still a reference implementation,
-so adding a remote backend would imply deployment decisions that it does not
-make yet. For a real environment, I would use a protected remote backend with
-locking, encryption, versioning, and tightly scoped access.
+1. Checks out code using a read-only repository token.
+2. Fails the job when the S3 public-access check fails.
+3. Runs a broader Checkov scan even if the gate fails, with additional findings reported rather than enforced.
 
-## Local validation
+Maintain the **Checkov S3 public-access gate** job as a required branch protection or ruleset check. Findings from the report-only scan still need an owner, risk assessment and disposition before broader enforcement.
+
+Dependabot is configured for weekly GitHub Actions and Terraform dependency updates. Proposed upgrades should be reviewed for upstream changes and validated before merge.
+
+## Reproduce the static checks
+
+Requirements: Terraform 1.6 or later and Checkov. Use an isolated environment and the Checkov version used by the pinned CI action for closest parity.
+
+From the repository root:
 
 ```shell
 terraform fmt -check -recursive
-terraform init -backend=false
+terraform init -backend=false -input=false -lockfile=readonly
 terraform validate
-checkov -d . --framework terraform
+
+# Enforced policy: should return a nonzero exit code for an unsafe change.
+checkov -d . --framework terraform --check CKV2_AWS_6
+
+# Report-only review of all Terraform findings.
+checkov -d . --framework terraform --soft-fail
 ```
 
-Never commit Terraform state, variable files containing secrets, or provider
-credentials.
+The provider lockfile records the selected AWS provider and its checksums; do not regenerate it silently when reviewing unrelated code. These commands validate local configuration and may download tooling or provider packages. No AWS account access, plan or apply is required for these static checks.
+
+## Scope, limitations and production considerations
+
+- The selected S3 gate is intentionally narrow; other findings are not automatically blocked.
+- The repository is a lab/reference implementation, not a certification, comprehensive AWS landing zone, or claim of production readiness.
+- Runtime controls, effective account-level policies, drift and operational monitoring have not been demonstrated by this gate.
+- Terraform state is local by design. A production environment would require a protected remote backend, encryption, versioning, access restrictions and state locking.
+- Region, resource naming, CIDR ranges and security requirements must be tailored to the deployment environment. A production deployment would also require review of organizational guardrails, service logging, access policies, incident response and ongoing security monitoring.
+- Never commit Terraform state, credentials, or variable files containing secrets.
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `main.tf`, `versions.tf`, `variables.tf` | Root configuration and provider constraints |
+| `modules/vpc/` | Network segmentation and routes |
+| `modules/s3/` | Bucket and security settings |
+| `modules/iam/` | Role and resource-scoped permissions |
+| `.terraform.lock.hcl` | Provider selection and checksums |
+| `.github/workflows/security-scan.yml` | Preventive control and wider scan |
+| `.github/dependabot.yml` | Dependency update configuration |
+
+## License
+
+No license has been selected for this repository yet. Public visibility should not be treated as an open-source license.
