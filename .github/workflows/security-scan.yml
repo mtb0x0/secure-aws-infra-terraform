@@ -13,13 +13,16 @@ jobs:
   checkov:
     name: Checkov S3 public-access gate
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Enforce the S3 public-access block
-        uses: bridgecrewio/checkov-action@v12
+        uses: bridgecrewio/checkov-action@13f0728da4f4b0f911cd01a766dd929ba15d6604 # v12
         with:
           directory: .
           framework: terraform
@@ -29,7 +32,7 @@ jobs:
 
       - name: Report all other Terraform findings
         if: always()
-        uses: bridgecrewio/checkov-action@v12
+        uses: bridgecrewio/checkov-action@13f0728da4f4b0f911cd01a766dd929ba15d6604 # v12
         with:
           directory: .
           framework: terraform
